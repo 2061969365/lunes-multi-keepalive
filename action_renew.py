@@ -347,7 +347,7 @@ def main():
 
     log(f"共 {len(users)} 个账号，开始处理")
     proxy = resolve_proxy()
-    kwargs = {"headless": False, "humanize": True, "geoip": True, "i_know_what_im_doing": True}
+    kwargs = {"headless": False, "humanize": True, "geoip": True, "locale": "en-US", "i_know_what_im_doing": True}
     if proxy:
         kwargs["proxy"] = proxy
 
