@@ -88,11 +88,36 @@ TS_BOX_JS = """() => {
 }"""
 
 
-def has_turnstile(page) -> bool:
+def find_ts_boxes(page):
+    """从 Playwright 帧树拿 Turnstile iframe 坐标（可穿透闭合 shadow DOM，DOM querySelector 抓不到）。"""
+    boxes = []
     try:
-        return bool(page.evaluate("""() => !!document.querySelector('.cf-turnstile, input[name="cf-turnstile-response"], iframe[src*="challenges.cloudflare.com"]')"""))
+        for f in page.frames:
+            u = f.url or ""
+            if "challenges.cloudflare.com" in u:
+                try:
+                    el = f.frame_element()
+                    b = el.bounding_box() if el else None
+                    if b and b["width"] >= 100 and b["height"] >= 20:
+                        boxes.append({"x": b["x"], "y": b["y"], "w": b["width"], "h": b["height"]})
+                except Exception:
+                    pass
     except Exception:
-        return False
+        pass
+    if boxes:
+        return boxes
+    # 兜底：JS 主文档查询
+    try:
+        b = page.evaluate(TS_BOX_JS)
+        if b:
+            boxes.append(b)
+    except Exception:
+        pass
+    return boxes
+
+
+def has_turnstile(page) -> bool:
+    return bool(find_ts_boxes(page))
 
 
 def solve_turnstile(page, timeout_s=65) -> bool:
@@ -104,9 +129,10 @@ def solve_turnstile(page, timeout_s=65) -> bool:
             if page.evaluate(TOKEN_CHECK_JS) > 20:
                 log("✅ Turnstile token 已生成")
                 return True
-            box = page.evaluate(TS_BOX_JS)
-            if box:
-                offset = 27 if attempt % 3 != 2 else 96
+            boxes = find_ts_boxes(page)
+            if boxes:
+                box = boxes[0]
+                offset = 27 if attempt % 3 != 2 else min(95, box["w"] * 0.3)
                 x, y = box["x"] + offset, box["y"] + box["h"] / 2
                 page.mouse.move(x - 40, y + 18, steps=8)
                 time.sleep(0.15)
@@ -120,7 +146,8 @@ def solve_turnstile(page, timeout_s=65) -> bool:
                         log("✅ Turnstile 验证通过")
                         return True
             else:
-                time.sleep(1.5)
+                log("暂未定位到可见的 Turnstile iframe，继续等待渲染...")
+                time.sleep(2)
         except Exception as e:
             log(f"Turnstile 轮询异常: {e}")
             time.sleep(2)
