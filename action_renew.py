@@ -120,9 +120,26 @@ def has_turnstile(page) -> bool:
     return bool(find_ts_boxes(page))
 
 
+def try_click_ts_frame(page):
+    """在 Turnstile iframe 内直接点击复选框（若 DOM 可访问）；否则返回 False 走坐标点击。"""
+    for f in page.frames:
+        if "challenges.cloudflare.com" not in (f.url or ""):
+            continue
+        for sel in ('input[type="checkbox"]', '[role="checkbox"]', 'label'):
+            try:
+                loc = f.locator(sel).first
+                if loc.count() > 0:
+                    loc.click(timeout=3000)
+                    return True
+            except Exception:
+                continue
+    return False
+
+
 def solve_turnstile(page, timeout_s=65) -> bool:
     end = time.time() + timeout_s
     attempt = 0
+    first_seen = None
     log("开始处理 Turnstile...")
     while time.time() < end:
         try:
@@ -131,16 +148,25 @@ def solve_turnstile(page, timeout_s=65) -> bool:
                 return True
             boxes = find_ts_boxes(page)
             if boxes:
+                if first_seen is None:
+                    first_seen = time.time()
+                    time.sleep(2)  # 等组件进入可交互状态再点
+                if time.time() - first_seen < 3:
+                    time.sleep(0.5)
+                    continue
                 box = boxes[0]
-                offset = 27 if attempt % 3 != 2 else min(95, box["w"] * 0.3)
-                x, y = box["x"] + offset, box["y"] + box["h"] / 2
-                page.mouse.move(x - 40, y + 18, steps=8)
-                time.sleep(0.15)
-                page.mouse.move(x, y, steps=5)
-                page.mouse.click(x, y)
-                log(f"点击 Turnstile ({int(x)},{int(y)}) 第 {attempt + 1} 次")
+                if attempt % 3 == 0 and try_click_ts_frame(page):
+                    log("iframe 内点击复选框")
+                else:
+                    offset = 27 if attempt % 3 != 2 else min(95, box["w"] * 0.3)
+                    x, y = box["x"] + offset, box["y"] + box["h"] / 2
+                    page.mouse.move(x - 40, y + 18, steps=8)
+                    time.sleep(0.15)
+                    page.mouse.move(x, y, steps=5)
+                    page.mouse.click(x, y)
+                    log(f"点击 Turnstile ({int(x)},{int(y)}) 第 {attempt + 1} 次")
                 attempt += 1
-                for _ in range(5):
+                for _ in range(8):
                     time.sleep(1)
                     if page.evaluate(TOKEN_CHECK_JS) > 20:
                         log("✅ Turnstile 验证通过")
@@ -269,14 +295,14 @@ def process_account(browser, user):
     try:
         log(f"\n=== 处理账号: {user['username']} ===")
         login_result = None
-        for attempt in (1, 2):
+        for attempt in (1, 2, 3):
             login_result = login_once(page, user, label)
             if login_result["success"]:
                 break
             log(f"[{label}] 第 {attempt} 次登录失败: {login_result.get('error')}")
             if not login_result.get("retryable"):
                 break
-            time.sleep(2)
+            time.sleep(3)
 
         if not login_result or not login_result["success"]:
             try:
