@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   keepalive:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 35
 
     steps:
@@ -24,39 +24,6 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y xvfb
-
-      - name: Set up WARP
-        uses: fscarmen/warp-on-actions@v1.4
-        with:
-          mode: client
-          stack: dual
-
-      - name: Configure WARP Proxy
-        run: |
-          echo "=== 1. 断开 WARP ==="
-          sudo warp-cli --accept-tos disconnect || true
-          sleep 3
-
-          echo "=== 2. 切换 SOCKS5 模式 ==="
-          sudo warp-cli --accept-tos mode proxy || sudo warp-cli --accept-tos set-mode proxy || true
-
-          echo "=== 3. 设定代理端口 40000 ==="
-          sudo warp-cli --accept-tos proxy port 40000 || sudo warp-cli --accept-tos set-proxy-port 40000 || true
-
-          echo "=== 4. 连接 WARP ==="
-          sudo warp-cli --accept-tos connect || true
-          sleep 5
-
-          echo "=== 5. 网络诊断 ==="
-          curl --connect-timeout 5 https://ifconfig.me || echo "❌ 网络异常"
-
-          echo "=== 6. 代理诊断 ==="
-          curl -sS --connect-timeout 5 --socks5-hostname 127.0.0.1:40000 https://cloudflare.com/cdn-cgi/trace || echo "❌ WARP 代理异常"
-
       - name: Install Camoufox package
         run: |
           python -m pip install --upgrade pip
@@ -64,6 +31,7 @@ jobs:
 
       - name: Resolve Camoufox dir
         id: cfp
+        shell: bash
         run: |
           python - <<'PY' >> "$GITHUB_OUTPUT"
           from camoucore.camoucat.pkgman import INSTALL_DIR
@@ -93,13 +61,15 @@ jobs:
 
       - name: Run Renew Script
         env:
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: '1'
           USERS_JSON: ${{ secrets.USERS_JSON }}
           LUNES_SERVER_URL: ${{ secrets.LUNES_SERVER_URL }}
           LUNES_PROXY: ${{ secrets.LUNES_PROXY }}
           LUNES_LOGIN_URL: ${{ secrets.LUNES_LOGIN_URL }}
           TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
           TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1366x900x24" python3 -u action_renew.py
+        run: python -u action_renew.py
 
       - name: Upload Screenshots
         if: always()
