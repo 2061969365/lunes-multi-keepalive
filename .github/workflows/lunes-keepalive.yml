@@ -64,14 +64,26 @@ jobs:
 
       - name: Resolve Camoufox dir
         id: cfp
-        run: python -c "from camoucore.camoucat.pkgman import INSTALL_DIR; print('dir=' + str(INSTALL_DIR))" >> "$GITHUB_OUTPUT"
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          from camoucore.camoucat.pkgman import INSTALL_DIR
+          print("dir=" + str(INSTALL_DIR))
+          try:
+              from camoucore.camoucat.browser_pin import load_pin
+              p = load_pin()
+          except Exception:
+              p = None
+          print("spec=" + (p.spec if p else "unpinned"))
+          PY
 
       - name: Cache Camoufox browser
         id: cache-camou
         uses: actions/cache@v5
         with:
           path: ${{ steps.cfp.outputs.dir }}
-          key: camoucat-v159.0-beta.48-${{ runner.os }}
+          key: camoucat-${{ steps.cfp.outputs.spec }}-${{ runner.os }}
+          restore-keys: |
+            camoucat-
 
       - name: Fetch Camoufox binary
         if: steps.cache-camou.outputs.cache-hit != 'true'
